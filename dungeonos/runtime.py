@@ -2,6 +2,7 @@ from dungeonos.models import PlayerCharacter
 from dungeonos.interfaces import TextGenerator, StateRepository, VectorDatabase
 from dungeonos.retrieval import ContextAssembler
 from dungeonos.rules import AdjudicationEngine
+from dungeonos.prompts import RuntimePrompts
 
 class DMRuntime:
     """
@@ -33,8 +34,20 @@ class DMRuntime:
         print(f"Session Initialized for {player.name} at {self.current_location_id}")
 
     def game_loop_step(self, user_input: str) -> str:
+        # Step 0: Ambient Handling (Empty Input)
         if not user_input or not user_input.strip():
-            return "..."
+            # Treat as "Wait/Listen"
+            # We skip standard mechanics and just do a narrative beat
+            try:
+                context = self.context_assembler.build_context(
+                    self.active_player_id, self.current_location_id, "Wait and listen"
+                )
+            except:
+                context = "Silence."
+
+            prompt = RuntimePrompts.AMBIENT_SCENE.format(context=context)
+            response = self.generator.generate_text(prompt)
+            return response
 
         self.turn_counter += 1
 
@@ -71,24 +84,34 @@ class DMRuntime:
                      print(f"[Runtime] Applied HP Change: {hp_change}")
 
         # Step 5: Narration (via Generator)
-        response = self.generator.generate_text(
-            f"Context: {context}\nAction: {user_input}\nMechanics Outcome: {narrative_context}\nNarrate what happens."
+        prompt = RuntimePrompts.NARRATE_SCENE.format(
+            context=context,
+            user_input=user_input,
+            narrative_context=narrative_context
         )
+        response = self.generator.generate_text(prompt)
 
         # Store turn for summarization
         self.turn_history.append(f"Player: {user_input}\nDM: {response}")
-        self._check_summarization()
+
+        # Summarize if needed
+        if self._check_summarization():
+            # Diegetic indicator (optional: append to response or just log)
+            # To make it "smooth", we don't interrupt the player, but we might log it.
+            print("[System] The Scribe records the recent events...")
 
         return response
 
-    def _check_summarization(self):
+    def _check_summarization(self) -> bool:
         if self.turn_counter > 0 and self.turn_counter % 10 == 0:
             print(f"*** SYSTEM: Running Summarizer Cron Job (Turn {self.turn_counter}) ***")
 
             # Use LLM to summarize the buffer
             history_text = "\n".join(self.turn_history)
-            summary_prompt = f"Summarize the following D&D session log into a concise paragraph preserving key events and clues:\n\n{history_text}"
-            summary = self.generator.generate_text(summary_prompt)
+            prompt = RuntimePrompts.SUMMARIZE_SESSION.format(history_text=history_text)
+            summary = self.generator.generate_text(prompt)
 
             self.vector_db.add_texts([summary], [{"source": "session_summary", "turn": self.turn_counter}])
             self.turn_history = []  # Clear buffer after summarization
+            return True
+        return False

@@ -1,4 +1,4 @@
-from typing import List, Dict, Optional, Literal
+from typing import List, Dict, Optional, Literal, Any
 from pydantic import BaseModel, Field
 
 class EntityRelationship(BaseModel):
@@ -48,3 +48,9 @@ class WorldSettings(BaseModel):
     magic_rules: str
     tone_guidelines: str
     description: str
+
+class AdjudicationResult(BaseModel):
+    """Result of a rule adjudication."""
+    narrative_outcome: str
+    state_updates: Dict[str, Any] = {} # e.g. {"hp_change": -5}
+    success: bool

@@ -2,11 +2,7 @@ from typing import Optional, Dict, Any
 from pydantic import BaseModel
 from dungeonos.interfaces import ReasoningEngine
 from dungeonos.tools import TOOL_REGISTRY, ToolResult
-
-class AdjudicationResult(BaseModel):
-    narrative_outcome: str
-    state_updates: Dict[str, Any] = {} # e.g. {"hp_change": -5}
-    success: bool
+from dungeonos.models import AdjudicationResult
 
 class AdjudicationEngine:
     """

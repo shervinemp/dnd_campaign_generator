@@ -85,7 +85,8 @@ def test_runtime_empty_input():
     runtime.initialize_session(player)
 
     response = runtime.game_loop_step("")
-    assert response == "..."
+    # It now returns narration for ambient scene
+    assert "NARRATION" in response
 
     response = runtime.game_loop_step("   ")
-    assert response == "..."
+    assert "NARRATION" in response

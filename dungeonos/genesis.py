@@ -3,6 +3,7 @@ from pydantic import BaseModel
 from dungeonos.models import WorldSettings, LocationNode, NPC, EntityRelationship
 from dungeonos.interfaces import TextGenerator, KnowledgeGraph, VectorDatabase
 from dungeonos.ingestion import IngestionService
+from dungeonos.prompts import GenesisPrompts
 import uuid
 
 class PipelineStep:
@@ -34,7 +35,7 @@ class ArchitectStep(PipelineStep):
     def execute(self, context: Dict[str, Any]) -> Dict[str, Any]:
         print(f"[{self.name}] Analyzing prompt: {context['user_prompt']}")
 
-        prompt = f"Generate world settings for: {context['user_prompt']}"
+        prompt = GenesisPrompts.ARCHITECT_BASE.format(user_prompt=context['user_prompt'])
 
         if context.get('has_docs'):
             # RAG Augmentation
@@ -42,7 +43,7 @@ class ArchitectStep(PipelineStep):
             # Query for general themes or the prompt itself
             related_docs = self.vector_db.search(context['user_prompt'], k=3, filter_metadata={"source": "genesis_upload"})
             doc_context = "\n".join(related_docs)
-            prompt += f"\n\nBase the world on this source material:\n{doc_context}"
+            prompt += GenesisPrompts.ARCHITECT_RAG_SUFFIX.format(doc_context=doc_context)
 
         settings = self.generator.generate_structured(prompt, WorldSettings)
         context['world_settings'] = settings
@@ -59,9 +60,12 @@ class CartographerStep(PipelineStep):
     def execute(self, context: Dict[str, Any]) -> Dict[str, Any]:
         print(f"[{self.name}] Generating map based on settings...")
         settings: WorldSettings = context['world_settings']
-        prompt = (f"Generate 3 interconnected locations for a world with these settings: {settings.description}. "
-                  f"Tone: {settings.tone_guidelines}. Tech: {settings.tech_level}. "
-                  f"Ensure IDs are unique (e.g., 'loc_1'). Ensure 'connected_location_ids' references other generated IDs.")
+
+        prompt = GenesisPrompts.CARTOGRAPHER_PROMPT.format(
+            description=settings.description,
+            tone=settings.tone_guidelines,
+            tech=settings.tech_level
+        )
 
         try:
             result = self.generator.generate_structured(prompt, CartographerList)
@@ -72,10 +76,20 @@ class CartographerStep(PipelineStep):
 
         if not context['locations']:
              print(f"[{self.name}] Warning: No locations generated. Using fallback.")
-             # Fallback location
+             # Dynamic Fallback based on description (Mock-ish logic for now)
+             name = "The Void"
+             desc = "A gray, misty expanse where new worlds begin."
+
+             if "forest" in settings.description.lower():
+                 name = "Misty Clearing"
+                 desc = "A quiet clearing surrounded by ancient trees."
+             elif "city" in settings.description.lower() or "urban" in settings.description.lower():
+                 name = "Dark Alley"
+                 desc = "A rain-slicked alleyway smelling of ozone."
+
              fallback = LocationNode(
-                 id="loc_origin", name="The Void", biome_type="Unknown",
-                 sensory_description="A gray, misty expanse where new worlds begin.",
+                 id="loc_origin", name=name, biome_type="Fallback",
+                 sensory_description=desc,
                  connected_location_ids=[], hidden_secrets=[]
              )
              context['locations'] = [fallback]
@@ -98,9 +112,10 @@ class SociologistStep(PipelineStep):
         location_names = ", ".join([l.name for l in locations]) if locations else "Unknown Lands"
         settings: WorldSettings = context['world_settings']
 
-        prompt = (f"Generate 2 NPCs for this world: {settings.description}. "
-                  f"They are located in these areas: {location_names}. "
-                  f"Ensure one has a relationship with the other.")
+        prompt = GenesisPrompts.SOCIOLOGIST_PROMPT.format(
+            description=settings.description,
+            location_names=location_names
+        )
 
         try:
             result = self.generator.generate_structured(prompt, NPCList)
