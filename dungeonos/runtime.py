@@ -24,6 +24,7 @@ class DMRuntime:
         self.active_player_id = None
         self.current_location_id = None
         self.turn_counter = 0
+        self.turn_history = []  # Buffer for summarization
 
     def initialize_session(self, player: PlayerCharacter):
         self.active_player_id = player.name
@@ -33,7 +34,6 @@ class DMRuntime:
 
     def game_loop_step(self, user_input: str) -> str:
         self.turn_counter += 1
-        self._check_summarization()
 
         # Step 1: Intent Classification (via Rule Engine)
         intent = self.rule_engine.determine_intent(user_input)
@@ -48,27 +48,40 @@ class DMRuntime:
 
         # Step 3: Adjudication (via Rule Engine)
         result = None
-        if intent == "MECHANICAL":
-            result = self.rule_engine.adjudicate(user_input)
-            context += f"\n[System Result]: {result}"
+        narrative_context = ""
 
-        # Step 4: State Mutation
-        # (Naive check remains here as 'Orchestrator' logic, or could be moved to a MutationService)
-        if result and "passed" in str(result).lower():
-             # Example: Success logic
-             pass
-        elif result and "failure" in str(result).lower():
-             # Example: Failure logic
-             self.state_repo.update_player_hp(self.active_player_id, -2)
+        if intent == "MECHANICAL":
+            # result is now AdjudicationResult
+            result = self.rule_engine.adjudicate(user_input)
+            narrative_context = result.narrative_outcome
+            context += f"\n[System Result]: {narrative_context}"
+
+            # Step 4: State Mutation (Structured)
+            if result.state_updates:
+                hp_change = result.state_updates.get("hp_change")
+                if hp_change:
+                     self.state_repo.update_player_hp(self.active_player_id, hp_change)
+                     print(f"[Runtime] Applied HP Change: {hp_change}")
 
         # Step 5: Narration (via Generator)
         response = self.generator.generate_text(
-            f"Context: {context}\nAction: {user_input}\nMechanics: {result}\nNarrate what happens."
+            f"Context: {context}\nAction: {user_input}\nMechanics Outcome: {narrative_context}\nNarrate what happens."
         )
+
+        # Store turn for summarization
+        self.turn_history.append(f"Player: {user_input}\nDM: {response}")
+        self._check_summarization()
+
         return response
 
     def _check_summarization(self):
         if self.turn_counter > 0 and self.turn_counter % 10 == 0:
             print(f"*** SYSTEM: Running Summarizer Cron Job (Turn {self.turn_counter}) ***")
-            summary = f"Summary of turns {self.turn_counter-9}-{self.turn_counter}"
+
+            # Use LLM to summarize the buffer
+            history_text = "\n".join(self.turn_history)
+            summary_prompt = f"Summarize the following D&D session log into a concise paragraph preserving key events and clues:\n\n{history_text}"
+            summary = self.generator.generate_text(summary_prompt)
+
             self.vector_db.add_texts([summary], [{"source": "session_summary", "turn": self.turn_counter}])
+            self.turn_history = []  # Clear buffer after summarization
