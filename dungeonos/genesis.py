@@ -63,8 +63,23 @@ class CartographerStep(PipelineStep):
                   f"Tone: {settings.tone_guidelines}. Tech: {settings.tech_level}. "
                   f"Ensure IDs are unique (e.g., 'loc_1'). Ensure 'connected_location_ids' references other generated IDs.")
 
-        result = self.generator.generate_structured(prompt, CartographerList)
-        context['locations'] = result.locations
+        try:
+            result = self.generator.generate_structured(prompt, CartographerList)
+            context['locations'] = result.locations
+        except Exception as e:
+            print(f"[{self.name}] Error in generation: {e}")
+            context['locations'] = []
+
+        if not context['locations']:
+             print(f"[{self.name}] Warning: No locations generated. Using fallback.")
+             # Fallback location
+             fallback = LocationNode(
+                 id="loc_origin", name="The Void", biome_type="Unknown",
+                 sensory_description="A gray, misty expanse where new worlds begin.",
+                 connected_location_ids=[], hidden_secrets=[]
+             )
+             context['locations'] = [fallback]
+
         return context
 
 class NPCList(BaseModel):
@@ -78,15 +93,22 @@ class SociologistStep(PipelineStep):
     def execute(self, context: Dict[str, Any]) -> Dict[str, Any]:
         print(f"[{self.name}] Populating world with NPCs...")
         locations: List[LocationNode] = context.get('locations', [])
-        location_names = ", ".join([l.name for l in locations])
+
+        # If locations is somehow empty (should be caught by CartographerStep but for safety), default to "Unknown"
+        location_names = ", ".join([l.name for l in locations]) if locations else "Unknown Lands"
         settings: WorldSettings = context['world_settings']
 
         prompt = (f"Generate 2 NPCs for this world: {settings.description}. "
                   f"They are located in these areas: {location_names}. "
                   f"Ensure one has a relationship with the other.")
 
-        result = self.generator.generate_structured(prompt, NPCList)
-        context['npcs'] = result.npcs
+        try:
+            result = self.generator.generate_structured(prompt, NPCList)
+            context['npcs'] = result.npcs
+        except Exception as e:
+             print(f"[{self.name}] Error generating NPCs: {e}")
+             context['npcs'] = []
+
         return context
 
 class ValidatorStep(PipelineStep):
@@ -96,11 +118,17 @@ class ValidatorStep(PipelineStep):
     def execute(self, context: Dict[str, Any]) -> Dict[str, Any]:
         print(f"[{self.name}] Validating logic consistency...")
         locations = context.get('locations', [])
-        valid = True
 
+        # Double check fallback (in case Cartographer completely failed without triggering its own fallback)
         if not locations:
-            print("  [Error] No locations generated.")
-            return context
+            print("  [Error] No locations generated. Injecting Emergency Node.")
+            fallback = LocationNode(
+                 id="loc_emergency", name="Emergency Shelter", biome_type="Bunker",
+                 sensory_description="Safety lights blink in the dark.",
+                 connected_location_ids=[], hidden_secrets=[]
+             )
+            locations.append(fallback)
+            context['locations'] = locations
 
         # Check connectivity
         for loc in locations:

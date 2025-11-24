@@ -14,16 +14,25 @@ class IngestionService:
         """
         Chunks and stores documents.
         """
+        if not documents:
+            print("[Ingestion] No documents provided. Skipping.")
+            return
+
         print(f"[Ingestion] Processing {len(documents)} documents from {source_name}...")
 
         chunks = []
         metadatas = []
 
         for i, doc in enumerate(documents):
+            if not doc or not doc.strip():
+                continue
+
             # Naive chunking for now (split by paragraphs or fixed size)
             # In a real system, we'd use a proper text splitter.
             doc_chunks = self._chunk_text(doc)
             for j, chunk in enumerate(doc_chunks):
+                if not chunk.strip():
+                    continue
                 chunks.append(chunk)
                 metadatas.append({
                     "source": source_name,
@@ -32,11 +41,15 @@ class IngestionService:
                     "type": "documentation"
                 })
 
-        self.vector_db.add_texts(chunks, metadatas)
+        if chunks:
+            self.vector_db.add_texts(chunks, metadatas)
         print(f"[Ingestion] Stored {len(chunks)} vectors.")
 
     def _chunk_text(self, text: str, chunk_size: int = 500) -> List[str]:
         """Simple chunker."""
+        if not text:
+            return []
+
         words = text.split()
         chunks = []
         current_chunk = []

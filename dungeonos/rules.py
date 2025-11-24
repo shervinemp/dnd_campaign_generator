@@ -33,7 +33,15 @@ class AdjudicationEngine:
         params = tool_call.get("params", {})
         print(f"[Adjudicator] Invoking Tool: {tool_name} with {params}")
 
-        result: ToolResult = TOOL_REGISTRY.execute_tool(tool_name, **params)
+        try:
+            result: ToolResult = TOOL_REGISTRY.execute_tool(tool_name, **params)
+        except Exception as e:
+            print(f"[Adjudicator] Error executing tool {tool_name}: {e}")
+            return AdjudicationResult(
+                narrative_outcome=f"The attempt fumbles due to an unforeseen cosmic error. (System Error: {e})",
+                success=False,
+                state_updates={"hp_change": 0}
+            )
 
         # 3. Interpret Result into State Updates
         # In a real system, the tool result would contain explicit state diffs.

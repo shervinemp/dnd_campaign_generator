@@ -33,6 +33,9 @@ class DMRuntime:
         print(f"Session Initialized for {player.name} at {self.current_location_id}")
 
     def game_loop_step(self, user_input: str) -> str:
+        if not user_input or not user_input.strip():
+            return "..."
+
         self.turn_counter += 1
 
         # Step 1: Intent Classification (via Rule Engine)
@@ -40,11 +43,15 @@ class DMRuntime:
         print(f"Detected Intent: {intent}")
 
         # Step 2: Context Retrieval (via ContextAssembler)
-        context = self.context_assembler.build_context(
-            self.active_player_id,
-            self.current_location_id,
-            user_input
-        )
+        try:
+            context = self.context_assembler.build_context(
+                self.active_player_id,
+                self.current_location_id,
+                user_input
+            )
+        except Exception as e:
+            print(f"[Runtime] Error building context: {e}")
+            context = "Context unavailable due to interference."
 
         # Step 3: Adjudication (via Rule Engine)
         result = None
