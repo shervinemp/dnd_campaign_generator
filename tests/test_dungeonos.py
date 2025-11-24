@@ -1,9 +1,8 @@
 import pytest
 from dungeonos.models import WorldSettings, LocationNode, NPC
-from dungeonos.graph import GraphManager
-from dungeonos.state import StateManager, WorldState
-from dungeonos.runtime import DMRuntime
-from dungeonos.llm import MockLLM
+from dungeonos.graph import NetworkXAdapter
+from dungeonos.state import InMemoryStateAdapter, WorldState
+from dungeonos.llm import MockLLMAdapter
 from dungeonos.vector import VectorStoreManager
 
 def test_models():
@@ -13,20 +12,21 @@ def test_models():
     )
     assert loc.id == "1"
 
-def test_graph_manager():
-    gm = GraphManager()
-    loc = LocationNode(
-        id="loc1", name="TestLoc", biome_type="Urban", sensory_description="Desc",
-        connected_location_ids=["loc2"], hidden_secrets=[]
-    )
-    gm.add_location(loc)
+def test_graph_adapter():
+    # Use the specific adapter implementation
+    gm = NetworkXAdapter()
+
+    # Use interface method
+    data = {"name": "TestLoc", "sensory_description": "Desc"}
+    gm.add_node("loc1", "LOCATION", data)
+
     node = gm.get_node("loc1")
     assert node is not None
     assert node['data']['name'] == "TestLoc"
 
-def test_state_manager():
+def test_state_adapter():
     ws = WorldState(global_flags={}, chaos_level=0, current_date="2023")
-    sm = StateManager(ws)
+    sm = InMemoryStateAdapter(ws)
     sm.register_player("p1", {"HP": 10}, [])
 
     hp = sm.update_player_hp("p1", -5)
@@ -34,10 +34,7 @@ def test_state_manager():
     assert sm.get_player_state("p1")["hp"] == 5
 
 def test_intent_classification():
-    # Intent classification is now handled by the LLM, not the Runtime directly.
-    # We should test the LLM's classification logic.
-
-    llm = MockLLM()
+    llm = MockLLMAdapter()
 
     assert llm.determine_intent("I attack the goblin") == "MECHANICAL"
     assert llm.determine_intent("What do I see?") == "NARRATIVE"

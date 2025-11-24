@@ -1,7 +1,6 @@
 from typing import List, Dict, Any, Optional
 from dungeonos.models import WorldSettings, LocationNode, NPC, EntityRelationship
-from dungeonos.llm import LLMInterface
-from dungeonos.graph import GraphManager
+from dungeonos.interfaces import TextGenerator, KnowledgeGraph
 import uuid
 
 class PipelineStep:
@@ -12,24 +11,24 @@ class PipelineStep:
         raise NotImplementedError
 
 class ArchitectStep(PipelineStep):
-    def __init__(self, llm: LLMInterface):
+    def __init__(self, generator: TextGenerator):
         super().__init__("Architect")
-        self.llm = llm
+        self.generator = generator
 
     def execute(self, context: Dict[str, Any]) -> Dict[str, Any]:
         print(f"[{self.name}] Analyzing prompt: {context['user_prompt']}")
-        settings = self.llm.generate_structured(f"Generate world settings for: {context['user_prompt']}", WorldSettings)
+        settings = self.generator.generate_structured(f"Generate world settings for: {context['user_prompt']}", WorldSettings)
         context['world_settings'] = settings
         return context
 
 class CartographerStep(PipelineStep):
-    def __init__(self, llm: LLMInterface):
+    def __init__(self, generator: TextGenerator):
         super().__init__("Cartographer")
-        self.llm = llm
+        self.generator = generator
 
     def execute(self, context: Dict[str, Any]) -> Dict[str, Any]:
         print(f"[{self.name}] Generating map based on settings...")
-        # Mocking generation of a graph
+        # Mocking generation
         loc1 = LocationNode(
             id="loc_central", name="Central Plaza", biome_type="Urban",
             sensory_description="Crowded, neon lights.", connected_location_ids=["loc_slums", "loc_corpo"],
@@ -49,9 +48,9 @@ class CartographerStep(PipelineStep):
         return context
 
 class SociologistStep(PipelineStep):
-    def __init__(self, llm: LLMInterface):
+    def __init__(self, generator: TextGenerator):
         super().__init__("Sociologist")
-        self.llm = llm
+        self.generator = generator
 
     def execute(self, context: Dict[str, Any]) -> Dict[str, Any]:
         print(f"[{self.name}] Populating world with NPCs...")
@@ -88,8 +87,6 @@ class ValidatorStep(PipelineStep):
                     valid = False
 
         if not valid:
-             # In a real DAG, we might throw a specific exception to trigger a retry loop.
-             # For this demo, we warn.
              print("  [Warning] World validation failed. (Simulation of retry logic would happen here)")
         else:
              print("  [Success] World logic is consistent.")
@@ -99,16 +96,15 @@ class ValidatorStep(PipelineStep):
 class GenesisEngine:
     """
     Module 1: The Genesis Engine (Pipeline)
-    Now implemented as a State Machine / Pipeline.
     """
 
-    def __init__(self, llm: LLMInterface, graph_manager: GraphManager):
-        self.llm = llm
-        self.graph_manager = graph_manager
+    def __init__(self, generator: TextGenerator, graph: KnowledgeGraph):
+        self.generator = generator
+        self.graph = graph
         self.pipeline: List[PipelineStep] = [
-            ArchitectStep(llm),
-            CartographerStep(llm),
-            SociologistStep(llm),
+            ArchitectStep(generator),
+            CartographerStep(generator),
+            SociologistStep(generator),
             ValidatorStep()
         ]
 
@@ -118,10 +114,7 @@ class GenesisEngine:
         for step in self.pipeline:
             context = step.execute(context)
 
-        # Hydrate Graph
-        # This is the "Commit" phase after validation passes
         self._commit_to_graph(context)
-
         return context.get('world_settings')
 
     def _commit_to_graph(self, context: Dict[str, Any]):
@@ -129,11 +122,23 @@ class GenesisEngine:
         locations = context.get('locations', [])
         npcs = context.get('npcs', [])
 
+        # We need to manually add helper methods since we are using raw KnowledgeGraph interface
+        # or we cast it to NetworkXAdapter if we knew, but that violates DIP.
+        # Alternatively, we just add nodes/edges using the interface primitives.
+
         for loc in locations:
-            self.graph_manager.add_location(loc)
-            self.graph_manager.add_location_connections(loc)
+            self.graph.add_node(loc.id, "LOCATION", loc.model_dump())
+            # Connections
+            for target in loc.connected_location_ids:
+                self.graph.add_edge(loc.id, target, "PATHWAY", {})
 
         for npc in npcs:
-            # Simple mock placement logic
             loc_id = locations[0].id if locations else "unknown"
-            self.graph_manager.add_npc(npc, location_id=loc_id)
+            self.graph.add_node(npc.id, "NPC", npc.model_dump())
+            self.graph.add_edge(npc.id, loc_id, "LOCATED_AT", {})
+
+            for rel in npc.relationships:
+                 self.graph.add_edge(npc.id, rel.target_entity_id, "RELATIONSHIP", {
+                     "relationship_type": rel.relationship_type,
+                     "description": rel.description
+                 })
