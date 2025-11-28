@@ -53,7 +53,20 @@ class VectorStoreManager:
         results = [item[1].text for item in scores[:k] if item[0] > 0]
 
         # Fallback for demo if no matches found
+        # In a real system, we might return nothing, but for 'smooth' UX in a mock, we return random
         if not results and candidates:
+             # Just return top 1 regardless of score if we strictly need results,
+             # but better to handle empty if score is 0.
+             # However, for 'Tutorial Journey', we want to return SOMETHING if the query is vague.
              return [candidates[0].text]
 
         return results
+
+    def save_local(self, path: str):
+        """Simulate saving to disk."""
+        # In a real impl, we'd pickle or use numpy save
+        pass
+
+    def load_local(self, path: str):
+        """Simulate loading from disk."""
+        pass

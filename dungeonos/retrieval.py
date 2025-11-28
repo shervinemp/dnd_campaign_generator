@@ -15,20 +15,43 @@ class ContextAssembler:
         # 1. Vector Search (Semantic)
         vector_docs = self.vector_store.search(query)
 
+        # 1b. Retrieve Recent History/Summaries (Memory)
+        # We explicitly look for session summaries to maintain long-term consistency
+        recent_memories = self.vector_store.search(
+            query="previous events summary",
+            k=2,
+            filter_metadata={"source": "session_summary"}
+        )
+
         # 2. Graph Retrieval (Structural/Logical)
         location_desc = self._get_location_description(location_id)
         neighbors = self.graph.get_neighbors(location_id)
         relationships = self._get_logic_relationships(player_id, location_id)
+
+        # 2b. Item Retrieval (Object Permanence)
+        # Check for items at the location (Graph traversal)
+        items_at_location = self._get_items_at_location(location_id)
 
         # 3. Assemble
         return (
             f"--- CONTEXT ---\n"
             f"Current Location: {location_desc}\n"
             f"Nearby Nodes: {neighbors}\n"
+            f"Items Here: {items_at_location}\n"
             f"Relevant Relationships: {relationships}\n"
             f"Lore/Memories: {vector_docs}\n"
+            f"Recent History: {recent_memories}\n"
             f"-----------------"
         )
+
+    def _get_items_at_location(self, location_id: str) -> List[str]:
+        items = []
+        inbound = self.graph.get_inbound_edges(location_id, relation_type="LOCATED_AT")
+        for source, _, _ in inbound:
+            node_data = self.graph.get_node(source)
+            if node_data and node_data.get("type") == "ITEM":
+                items.append(f"{node_data.get('data', {}).get('name', source)}")
+        return items
 
     def _get_location_description(self, location_id: str) -> str:
         node = self.graph.get_node(location_id)
